@@ -29,10 +29,12 @@
  * This file is Keil-Autopiler - keil's automated compiler.
  *
  * Author:        Dino Haw <347341799@qq.com>
- * Version:       v1.0
+ * Version:       v1.1
  * Change Logs:
- * Date           Author       Notes
- * 2023-08-22     Dino         the first version
+ * Version  Date         Author     Notes
+ * v1.0     2023-08-22   Dino       the first version
+ * v1.1     2023-09-14   Dino       1. 修复保存 keil uv4.exe 路径数组过小的问题
+ *                                  2. 增加实时打印编译输出内容的功能
  */
 
 /* Includes ------------------------------------------------------------------*/
@@ -40,18 +42,20 @@
 #include <string.h>
 #include <stdbool.h>
 #include <time.h>
+#include <process.h>
 #include <windows.h>
 
 
 /* Defines -------------------------------------------------------------------*/
-#define VERSION             "v1.0"
+#define VERSION                 "v1.1"
 
-#define KEIL_UV_MARK        "UV4.exe"
+#define KEIL_UV_MARK            "UV4.exe"
 
-#define MAX_DIR_HIERARCHY   32
-#define MAX_PATH_QTY        10
-#define MAX_PRJ_NAME_SIZE   64
-#define MAX_COMPARE_CHAR    7
+#define MAX_DIR_HIERARCHY       32
+#define MAX_PATH_QTY            10
+#define MAX_PRJ_NAME_SIZE       64
+#define MAX_COMPARE_CHAR        7
+#define KEIL_VERSION_OFFSET     9
 
 /* keil 工程路径存储链表 */
 struct path_list
@@ -61,13 +65,21 @@ struct path_list
     size_t size;
 };
 
+typedef enum
+{
+    KEIL4,
+    KEIL5,
+} KEIL_VERSION;
+
 
 /* Private variables ---------------------------------------------------------*/
+static KEIL_VERSION _keil_version = KEIL5;
 static char _current_dir[MAX_PATH];
 static char _input_prj_path[MAX_PATH];
 static char _input_prj_target[MAX_PRJ_NAME_SIZE];
-static char _keil_uv_path[] = "D:\\Keil_v5\\UV4\\UV4.exe";
-static char _log_file_name[] = "keil5_compile_log.txt";
+static char _log_file_path[MAX_PATH];
+static char _log_file_name[]        = {"keil5_compile_log.txt"};
+static char _keil_uv_path[MAX_PATH] = {"D:\\Keil_v5\\UV4\\UV4.exe"};
 static const char *_keil4_version[] = 
 {
     "k4",
@@ -116,14 +128,15 @@ void search_files_with_suffix(const char *dir,
                               const char *suffix[], 
                               size_t suffix_qty, 
                               struct path_list *list);
-void search_files_with_name_and_suffix(const char *dir, 
-                                       const char *name, 
-                                       const char *suffix[],
-                                       size_t suffix_qty,
-                                       struct path_list *list);
-struct path_list * path_list_init   (size_t capacity);
-void               path_list_add    (struct path_list *list, char *item);
-void               path_list_free   (struct path_list *list);
+void search_files_with_name_and_suffix  (const char *dir, 
+                                         const char *name, 
+                                         const char *suffix[],
+                                         size_t suffix_qty,
+                                         struct path_list *list);
+struct path_list * path_list_init       (size_t capacity);
+void               path_list_add        (struct path_list *list, char *item);
+void               path_list_free       (struct path_list *list);
+unsigned __stdcall print_compile_output (void *data);
 
 
 /* Exported functions ---------------------------------------------------------*/
@@ -139,7 +152,7 @@ void               path_list_free   (struct path_list *list);
  */
 int main(int argc, char *argv[])
 {
-    /* 获取本程序所在目录 */
+    /* 1. 获取本程序所在目录 */
     GetModuleFileName(NULL, _current_dir, MAX_PATH);
 
     char *last_slash = strrchr(_current_dir, '\\');
@@ -147,7 +160,7 @@ int main(int argc, char *argv[])
         *last_slash = '\0';
     }
 
-    /* 1. 参数合法性检查和转换 */
+    /* 2. 参数合法性检查和转换 */
     if (argc > 1)
     {
         if (parameter_process(argv[1]) != 0) 
@@ -182,24 +195,23 @@ int main(int argc, char *argv[])
         }
     }
 
-    /* 2. 拼接日志路径 */
-    char log_file_path[MAX_PATH];
-    snprintf(log_file_path, sizeof(log_file_path), "%s\\%s", _current_dir, _log_file_name);
+    /* 3. 拼接日志路径 */
+    snprintf(_log_file_path, sizeof(_log_file_path), "%s\\%s", _current_dir, _log_file_name);
 
     printf("\n------------------------------------- Keil-Autopiler %s --------------------------------------\n", VERSION);
     printf("Keil path: %s\n", _keil_uv_path);
-    printf("Build log path: %s\n", log_file_path);
+    printf("Build log path: %s\n", _log_file_path);
 
     /* 初始化存放工程路径的数组 */
     struct path_list *prj_list = path_list_init(MAX_PATH_QTY);
 
-    /* 3. 遍历目录，查找 keil 工程 */
+    /* 4. 遍历目录，查找 keil 工程 */
     search_files_with_suffix( _current_dir, 
                               _keil_prj_suffix, 
                               sizeof(_keil_prj_suffix) / sizeof(_keil_prj_suffix[0]), 
                               prj_list);
 
-    /* 4. 打印找到的所有 keil 工程路径 */
+    /* 5. 打印找到的所有 keil 工程路径 */
     if (prj_list->size == 0 && _input_prj_path[0] == '\0')
     {
         printf("\n[ERROR] NO keil project found\n\n");
@@ -223,7 +235,7 @@ int main(int argc, char *argv[])
         printf("[Hint] You specify the keil project!\n");
     }
 
-    /* 5. 打印将被编译的工程 */
+    /* 6. 打印将被编译的工程 */
     char prj_name[MAX_PRJ_NAME_SIZE] = {0};
     get_filename_from_path(prj_path, prj_name);
     printf("Build project name  : %s\n", prj_name);
@@ -233,7 +245,7 @@ int main(int argc, char *argv[])
     }
     printf("Build project path  : %s\n", prj_path);
 
-    /* 6. 打印编译时间 */
+    /* 7. 打印编译时间 */
     time_t raw_time;
     struct tm *time_info;
     time(&raw_time);
@@ -242,32 +254,40 @@ int main(int argc, char *argv[])
                                   time_info->tm_year + 1900, time_info->tm_mon + 1, time_info->tm_mday,
                                   time_info->tm_hour, time_info->tm_min, time_info->tm_sec);
 
-    /* 7. 拼接编译命令 */
+    /* 8. 拼接编译命令 */
     char command[256];
     if (_input_prj_target[0] == '\0')
     {
         snprintf(command, sizeof(command), "%s -j0 -r %s -o %s", 
-                                            _keil_uv_path, prj_path, log_file_path);
+                                            _keil_uv_path, prj_path, _log_file_path);
     }
     else
     {
         snprintf(command, sizeof(command), "%s -j0 -r %s -t %s -o %s", 
-                                            _keil_uv_path, prj_path, _input_prj_target, log_file_path);
+                                            _keil_uv_path, prj_path, _input_prj_target, _log_file_path);
     }
     printf("\n%s\n", command);
 
-    /* 8. 清空日志内容 */
-    FILE *fp = fopen(log_file_path, "w+");
+    /* 9. 清空日志内容 */
+    FILE *fp = fopen(_log_file_path, "w+");
     if (fp != NULL) {
         fclose(fp);
     }
 
     printf("\nGet more information about command line:\n");
     printf("https://developer.arm.com/documentation/101407/0538/Command-Line?lang=en\n\n");
-    printf("Please wait for keil_v%c build complete .........\n\n", _keil_uv_path[9]);
+    printf("Please wait for keil_v%c build complete .........\n\n", _keil_uv_path[KEIL_VERSION_OFFSET]);
     printf("------------------------------------------------------------------------------------------------\n\n");
 
-    /* 9. 执行编译命令 */
+    /* 10. 创建读取和打印编译输出内容的线程 */
+    HANDLE thread_print = (HANDLE)_beginthreadex(NULL, 0, &print_compile_output, NULL, 0, NULL);
+    if (thread_print == NULL) 
+    {
+        printf("\n[ERROR] Failed to create thread to print compile result.\n\n");
+        return -1;
+    }
+
+    /* 11. 执行编译命令 */
     STARTUPINFO si;
     PROCESS_INFORMATION pi;
 
@@ -278,7 +298,7 @@ int main(int argc, char *argv[])
     int result = CreateProcess(NULL, command, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
     if (result == 0) 
     {
-        printf("[ERROR] Keil_v%c fails to build, please check the keil project or keil path\n\n", _keil_uv_path[9]);
+        printf("[ERROR] Keil_v%c fails to build, please check the keil project or keil path\n\n", _keil_uv_path[KEIL_VERSION_OFFSET]);
         goto __exit;
     }
     
@@ -293,16 +313,24 @@ int main(int argc, char *argv[])
     CloseHandle(pi.hProcess);
     CloseHandle(pi.hThread);
 
-    /* 10. 打印编译日志并获取日志中 object 文件的相对路径 */
+    /* 延时是必须的，需等待 keil5_compile_log.txt 内容完全写入 */
+    Sleep(1000);
+
+    /* 关闭线程 */
+    TerminateThread(thread_print, 0);
+    CloseHandle(thread_print);
+
+    /* 12. 打印编译日志并获取日志中 object 文件的相对路径 */
     int  info_result = 1;
     char object_name[MAX_PRJ_NAME_SIZE] = {0};
     char object_relative_path[MAX_PATH] = {0};
-    FILE *file = fopen(log_file_path, "r");
+    FILE *file = fopen(_log_file_path, "r");
     if (file != NULL) 
     {
-        char line[256];
-        while (fgets(line, sizeof(line), file))     /* 逐行读取 */
-        { 
+        char line[512] = {0};
+        /* 逐行读取 */
+        while (fgets(line, sizeof(line), file))
+        {
             /* 如果是 object 文件的相对路径一行，则处理并保存 */
             if (line[0] == '"' 
             &&  line[1] == '.' 
@@ -311,7 +339,6 @@ int main(int argc, char *argv[])
             {
                 info_result = get_object_info(line, object_relative_path, object_name);
             }
-            printf("%s", line);
         }
         fclose(file);
     }
@@ -336,7 +363,7 @@ int main(int argc, char *argv[])
         goto __exit;
     }
 
-    /* 11. 打印编译结果 */
+    /* 13. 打印编译结果 */
     char log[256] = {0};
     printf("\n");
     switch (exit_code)
@@ -382,13 +409,13 @@ int main(int argc, char *argv[])
     }
     printf(log);
     
-    /* 12. 出现错误则将错误信息追加到日志文件中 */
+    /* 14. 出现错误则将错误信息追加到日志文件中 */
     if (exit_code > 1)
     {
-        FILE *fp = fopen(log_file_path, "a+");
+        FILE *fp = fopen(_log_file_path, "a+");
 
         if (fp == NULL) {
-            fp = fopen(log_file_path, "w+");
+            fp = fopen(_log_file_path, "w+");
         } else {
             fseek(fp, 0, SEEK_END);
         }
@@ -396,7 +423,7 @@ int main(int argc, char *argv[])
 
         fclose(fp);
     }
-    /* 12. 搬运生成的 hex 和 bin 文件至本程序的同级目录 */
+    /* 14. 搬运生成的 hex 和 bin 文件至本程序的同级目录 */
     else
     {
         char object_dir[MAX_PATH] = {0};
@@ -473,8 +500,9 @@ int parameter_process(const char *param)
     {
         if (param[0] == '4')
         {
-            _keil_uv_path[9]  = '4';
+            _keil_version = KEIL4;
             _log_file_name[4] = '4';
+            _keil_uv_path[KEIL_VERSION_OFFSET]  = '4';
         }
         else if (param[0] != '5') {
             return -1;
@@ -482,8 +510,9 @@ int parameter_process(const char *param)
     }
     else if (is_keil(param, _keil4_version, sizeof(_keil4_version) / sizeof(_keil4_version[0])))
     {
-        _keil_uv_path[9]  = '4';
+        _keil_version = KEIL4;
         _log_file_name[4] = '4';
+        _keil_uv_path[KEIL_VERSION_OFFSET]  = '4';
     } 
     /* 指定了要编译的 keil 工程 */
     else if (is_keil_project(param)) 
@@ -710,6 +739,44 @@ int get_object_info(const char *str, char *object_path, char *object_name)
             char *last_point = strrchr(object_name, '.');
             *last_point = '\0';
         }
+    }
+
+    return 0;
+}
+
+
+/**
+ * @brief  打印编译输出的内容
+ * @note   
+ * @param  data: 用户数据
+ * @retval unsigned
+ */
+unsigned __stdcall print_compile_output(void *data)
+{
+    char buffer[1024];
+    FILE *file = NULL;
+    long last_position = 0;
+
+    while (1) 
+    {
+        file = fopen(_log_file_path, "r");
+        if (file == NULL) 
+        {
+            Sleep(500);
+            continue;
+        }
+
+        fseek(file, last_position, SEEK_SET);
+        while (fgets(buffer, sizeof(buffer), file) != NULL) {
+            printf("%s", buffer);
+        }
+
+        /* 更新读取位置 */
+        last_position = ftell(file);
+        fclose(file);
+
+        /* 暂停一段时间再继续读取 */
+        Sleep(500);
     }
 
     return 0;

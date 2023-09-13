@@ -1,4 +1,4 @@
-# Keil-Autopiler v1.0
+# Keil-Autopiler v1.1
 
 ## 1 需求来源
 部分对开发流程有限制的公司是将开发与编译（提交后的代码版本）分开的，要求编译过程尽可能少的人为参与，需在程序上实现代码的自动化编译。基于此需求开发了本脚本。
@@ -44,17 +44,18 @@
 
 4.  执行脚本
     - 案例一：
-      - 只有一个 keil 工程或搜索到的最后一个工程就是要编译的
-      - 只有一个 project target 
-      - keil 软件的目录和脚本写好的一致
+      - 只有一个 keil 工程 或 搜索到的最后一个工程就是要编译的工程
+      - 只有一个 project target 或 keil 工程保存时已选中需编译的 project target
+      - keil UV4.exe 的路径和本脚本一致 （`D:\Keil_v5\UV4\UV4.exe`）
     ```
     .\Keil-Autopiler.exe
     ```
 
     - 案例二：
-      - 指定 keil 版本
+      - 指定 keil 版本 
     ```
-    .\Keil-Autopiler.exe 4
+    .\Keil-Autopiler.exe 4 
+    （注：keil UV4.exe 的路径和本脚本一致才可使用本条指令，否则使用下条指令）
     ```
     或
     ```
@@ -83,6 +84,7 @@
       - 指定 project target
     ```
     .\Keil-Autopiler.exe 4 release .\Code\Project\MDK\template.uvprojx
+    （注：keil UV4.exe 的路径和本脚本一致才可使用本条指令，否则使用下条指令）
     ```
     或
     ```
@@ -93,9 +95,9 @@
     ![编译成功](images/keil_build_success.png)
 
 
-## 6 我想自己编译
+## 5 我想自己编译
 **本代码仅支持 windows 系统**
-### 6.1 预备操作
+### 5.1 预备操作
 0.  如果你已经安装了 gcc ，请忽略本步骤
 1.  下载 gcc 编译器，为了考虑兼容性，这里提供一个 32 位的 mingw 下载链接： [i686-13.1.0-release-posix-dwarf-ucrt-rt_v11-rev1.7z](https://github.com/niXman/mingw-builds-binaries/releases/download/13.1.0-rt_v11-rev1/i686-13.1.0-release-posix-dwarf-ucrt-rt_v11-rev1.7z)
 2.  解压后放在任意路径，此处以 `C:\mingw32` 为例
@@ -105,7 +107,7 @@
 4.  打开 `powershell` 或 `cmd` 输入 `gcc -v` ，出现下图内容表示配置成功
     ![gcc](images/gcc.png)
 
-### 6.2 编译
+### 5.2 编译
 1.  打开 `powershell` 或 `cmd` 并定位至代码目录
     - 若使用 `powershell` ，可在代码目录空白处按住 `shift` 键同时单击鼠标右键选择打开 `powershell` ，将自动定位到代码目录
 
@@ -115,6 +117,13 @@
     ```
 3.  无任何提示信息，编译通过
     ![gcc编译通过](images/gcc_compile.png)
+
+
+## 修改记录
+| 版本 |     日期    |修改者        |修改内容                                |
+|:----:|:----------:|--------------|---------------------------------------|
+| v1.0 | 2023-08-22 | Dino         | 初版发布                               |
+| v1.1 | 2023-09-14 | Dino         | 1. 修复保存 keil uv4.exe 路径数组过小的问题<br>2. 增加实时打印编译输出内容的功能 |
 
 
 ## 重要说明

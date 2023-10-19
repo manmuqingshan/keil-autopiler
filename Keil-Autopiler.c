@@ -29,12 +29,13 @@
  * This file is Keil-Autopiler - keil's automated compiler.
  *
  * Author:        Dino Haw <347341799@qq.com>
- * Version:       v1.1
+ * Version:       v1.2
  * Change Logs:
  * Version  Date         Author     Notes
  * v1.0     2023-08-22   Dino       the first version
  * v1.1     2023-09-14   Dino       1. 修复保存 keil uv4.exe 路径数组过小的问题
  *                                  2. 增加实时打印编译输出内容的功能
+ * v1.2     2023-10-20   Dino       1. 增加从系统环境变量 Path 中自动查找 keil UV4.exe 的功能
  */
 
 /* Includes ------------------------------------------------------------------*/
@@ -47,8 +48,10 @@
 
 
 /* Defines -------------------------------------------------------------------*/
-#define VERSION                 "v1.1"
+#define APP_NAME                "Keil-Autopiler"
+#define APP_VERSION             "v1.2"
 
+#define SYS_PATH_NAME           "PATH"
 #define KEIL_UV_MARK            "UV4.exe"
 
 #define MAX_DIR_HIERARCHY       32
@@ -78,7 +81,7 @@ static char _current_dir[MAX_PATH];
 static char _input_prj_path[MAX_PATH];
 static char _input_prj_target[MAX_PRJ_NAME_SIZE];
 static char _log_file_path[MAX_PATH];
-static char _log_file_name[]        = {"keil5_compile_log.txt"};
+static char _log_file_name[]        = {"keil_compile_log.txt"};
 static char _keil_uv_path[MAX_PATH] = {"D:\\Keil_v5\\UV4\\UV4.exe"};
 static const char *_keil4_version[] = 
 {
@@ -114,29 +117,40 @@ static const char *_not_prj_target = "<>:|/\\\"*?";
 
 
 /* Private function prototypes -----------------------------------------------*/
-bool is_keil                 (const char *str1, const char *str2[], size_t str2_qty);
-bool is_keil_project         (const char *path);
-bool is_keil_uv              (const char *str);
-bool is_project_target       (const char *str, size_t str_len);
-bool is_same_string          (const char *str1, const char *str2[], size_t str2_qty);
-bool combine_path            (char *out_path, const char *absolute_path, const char *relative_path);
-int  get_object_info         (const char *str, char *object_path, char *object_name);
-void get_filename_from_path  (const char *path, char *filename);
-int  parameter_process       (const char *param);
-int  copy_files              (const char *dir, const char *paths[], size_t file_qty);
-void search_files_with_suffix(const char *dir, 
-                              const char *suffix[], 
-                              size_t suffix_qty, 
-                              struct path_list *list);
-void search_files_with_name_and_suffix  (const char *dir, 
-                                         const char *name, 
-                                         const char *suffix[],
-                                         size_t suffix_qty,
-                                         struct path_list *list);
-struct path_list * path_list_init       (size_t capacity);
-void               path_list_add        (struct path_list *list, char *item);
-void               path_list_free       (struct path_list *list);
-unsigned __stdcall print_compile_output (void *data);
+bool                is_keil                             (const char *str1, 
+                                                         const char *str2[], 
+                                                         size_t str2_qty);
+bool                is_keil_project                     (const char *path);
+bool                is_keil_uv                          (const char *str);
+bool                is_project_target                   (const char *str, size_t str_len);
+bool                is_same_string                      (const char *str1, 
+                                                         const char *str2[], 
+                                                         size_t str2_qty);
+bool                combine_path                        (char *out_path, 
+                                                         const char *absolute_path, 
+                                                         const char *relative_path);
+int                 get_object_info                     (const char *str, 
+                                                         char *object_path, 
+                                                         char *object_name);
+void                get_filename_from_path              (const char *path, char *filename);
+int                 parameter_process                   (const char *param);
+int                 copy_files                          (const char *dir, 
+                                                         const char *paths[], 
+                                                         size_t file_qty);
+void                search_uv4                          (char *out_uv4_path, size_t path_size);
+void                search_files_with_suffix            (const char *dir, 
+                                                         const char *suffix[], 
+                                                         size_t suffix_qty, 
+                                                         struct path_list *list);
+void                search_files_with_name_and_suffix   (const char *dir, 
+                                                         const char *name, 
+                                                         const char *suffix[],
+                                                         size_t suffix_qty,
+                                                         struct path_list *list);
+struct path_list *  path_list_init                      (size_t capacity);
+void                path_list_add                       (struct path_list *list, char *item);
+void                path_list_free                      (struct path_list *list);
+unsigned __stdcall  print_compile_output                (void *data);
 
 
 /* Exported functions ---------------------------------------------------------*/
@@ -159,6 +173,8 @@ int main(int argc, char *argv[])
     if (last_slash != NULL) {
         *last_slash = '\0';
     }
+
+    search_uv4(_keil_uv_path, sizeof(_keil_uv_path));
 
     /* 2. 参数合法性检查和转换 */
     if (argc > 1)
@@ -198,7 +214,7 @@ int main(int argc, char *argv[])
     /* 3. 拼接日志路径 */
     snprintf(_log_file_path, sizeof(_log_file_path), "%s\\%s", _current_dir, _log_file_name);
 
-    printf("\n------------------------------------- Keil-Autopiler %s --------------------------------------\n", VERSION);
+    printf("\n------------------------------------- %s %s --------------------------------------\n", APP_NAME, APP_VERSION);
     printf("Keil path: %s\n", _keil_uv_path);
     printf("Build log path: %s\n", _log_file_path);
 
@@ -492,16 +508,12 @@ int parameter_process(const char *param)
     if (is_keil_uv(param))
     {
         strncpy_s(_keil_uv_path, sizeof(_keil_uv_path), param, strnlen_s(param, MAX_PATH));
-        strncpy_s(_log_file_name, sizeof(_log_file_name), "keil_compile_log.txt", strlen("keil_compile_log.txt"));
     }
     /* 指定了 keil4 版本 */
     else if (strspn(param, "0123456789") == strnlen_s(param, MAX_PRJ_NAME_SIZE)
     &&       param[1] == '\0')
     {
-        if (param[0] == '4')
-        {
-            _keil_version = KEIL4;
-            _log_file_name[4] = '4';
+        if (param[0] == '4') {
             _keil_uv_path[KEIL_VERSION_OFFSET]  = '4';
         }
         else if (param[0] != '5') {
@@ -510,8 +522,6 @@ int parameter_process(const char *param)
     }
     else if (is_keil(param, _keil4_version, sizeof(_keil4_version) / sizeof(_keil4_version[0])))
     {
-        _keil_version = KEIL4;
-        _log_file_name[4] = '4';
         _keil_uv_path[KEIL_VERSION_OFFSET]  = '4';
     } 
     /* 指定了要编译的 keil 工程 */
@@ -562,7 +572,7 @@ int parameter_process(const char *param)
 /**
  * @brief  拼接路径
  * @note   
- * @param  out_path: 拼接后输出的路径
+ * @param  out_path: [out] 拼接后输出的路径
  * @param  absolute_path: 输入的绝对路径
  * @param  relative_path: 输入的相对路径
  * @retval true: 成功 | false: 失败
@@ -686,8 +696,8 @@ void get_filename_from_path(const char *path, char *filename)
  * @brief  获取 object 的相对路径和文件名
  * @note   
  * @param  str: 日志信息
- * @param  object_path: object 所在的相对路径
- * @param  object_name: object 的文件名
+ * @param  object_path: [out] object 所在的相对路径
+ * @param  object_name: [out] object 的文件名
  * @retval 0: 成功 | -1 -2: 失败
  */
 int get_object_info(const char *str, char *object_path, char *object_name)
@@ -946,13 +956,62 @@ void path_list_free(struct path_list *list)
 
 
 /**
+ * @brief  搜寻系统 Path 中是否存在 UV4.exe
+ * @note   
+ * @param  out_uv4_path: [out] uv4.exe 所在路径
+ * @param  path_size: 路径最大 size
+ * @retval None
+ */
+void search_uv4(char *out_uv4_path, size_t path_size)
+{
+    DWORD size = GetEnvironmentVariable(SYS_PATH_NAME, NULL, 0);
+    char *path = (char *)malloc(size * sizeof(char));
+    char *sub_path = (char *)malloc(size * sizeof(char) + MAX_PRJ_NAME_SIZE);
+
+    GetEnvironmentVariable(SYS_PATH_NAME, path, size);
+    path[size - 1] = '\0';
+
+    char *path_ptr = path;
+    while (*path_ptr)
+    {
+        size_t i = 0;
+        while ((*path_ptr != ';') && (*path_ptr != '\0')) 
+        {
+            sub_path[i++] = *path_ptr;
+            path_ptr++;
+        }
+        sub_path[i] = '\0';
+
+        if (strstr(sub_path, "\\UV4"))
+        {
+            snprintf(sub_path, size * sizeof(char) + MAX_PRJ_NAME_SIZE, "%s\\%s", sub_path, KEIL_UV_MARK);
+
+            FILE *p_file = fopen(sub_path, "r");
+            if (p_file)
+            {
+                fclose(p_file);
+                strncpy_s(out_uv4_path, path_size, sub_path, strnlen_s(sub_path, path_size));
+                break;
+            }
+        }
+        if (*path_ptr) {
+            path_ptr++;
+        }
+    }
+
+    free(path);
+    free(sub_path);
+}
+
+
+/**
  * @brief  按文件名和扩展名搜索文件
  * @note   本函数不会递归搜索
  * @param  dir: 要搜索的目录
  * @param  name: 文件名
  * @param  suffix[]: 扩展名，支持多个
  * @param  suffix_qty: 扩展名数量
- * @param  list: 保存搜索到的文件路径
+ * @param  list: [out] 保存搜索到的文件路径
  * @retval None
  */
 void search_files_with_name_and_suffix( const char *dir, 
@@ -1010,7 +1069,7 @@ void search_files_with_name_and_suffix( const char *dir,
  * @param  dir: 要搜索的目录
  * @param  suffix[]: 扩展名，支持多个
  * @param  suffix_qty: 扩展名数量
- * @param  list: 保存搜索到的文件路径
+ * @param  list: [out] 保存搜索到的文件路径
  * @retval None
  */
 void search_files_with_suffix(const char *dir, const char *suffix[], size_t suffix_qty, struct path_list *list)

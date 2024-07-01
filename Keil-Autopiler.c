@@ -1,4 +1,4 @@
-﻿/**
+/**
  * \file            Keil-Autopiler.c
  * \brief           main application
  */
@@ -45,7 +45,7 @@
 #include <time.h>
 #include <process.h>
 #include <windows.h>
-
+#include <ctype.h>
 
 /* Defines -------------------------------------------------------------------*/
 #define APP_NAME                "Keil-Autopiler"
@@ -982,7 +982,7 @@ void search_uv4(char *out_uv4_path, size_t path_size)
         }
         sub_path[i] = '\0';
 
-        if (strstr(sub_path, "\\UV4"))
+        if (strstr(toupper(sub_path), "\\UV4"))
         {
             snprintf(sub_path, size * sizeof(char) + MAX_PRJ_NAME_SIZE, "%s\\%s", sub_path, KEIL_UV_MARK);
 
